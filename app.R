@@ -297,32 +297,40 @@ ui <- navbarPage(
 
       /* ---------- Cartão de destaque (etiqueta de preço) ---------- */
       .destaque-cesta {
-        display: inline-block;
-        background-color: #FFFFFF;
+        display: flex;
+        flex-direction: column;
+        width: 160px;
         border: 1.5px solid ", COR_PRIMARIA, ";
         border-radius: 12px;
-        padding: 18px 28px;
+        overflow: hidden;
         box-shadow: 0 4px 14px rgba(27,58,75,0.10);
         text-align: center;
         margin-bottom: 10px;
       }
+      .destaque-cesta .topo-cidade {
+        background-color: ", COR_DESTAQUE, ";
+        color: #000000;
+        font-size: 14px;
+        font-weight: 700;
+        padding: 10px 12px;
+      }
+      .destaque-cesta .base-variacao {
+        color: #000000;
+        padding: 14px 12px;
+      }
+      .destaque-cesta .base-variacao.fundo-alta  { background-color: ", COR_NEGATIVA, "; }
+      .destaque-cesta .base-variacao.fundo-queda { background-color: ", COR_POSITIVA, "; }
       .destaque-cesta .valor {
         font-family: 'IBM Plex Mono', monospace;
-        font-size: 30px;
+        font-size: 16px;
         font-weight: 700;
-        color: ", COR_PRIMARIA, ";
+        color: #000000;
       }
-      .destaque-cesta .variacao-positiva { color: ", COR_NEGATIVA, "; font-weight: 600; }
-      .destaque-cesta .variacao-negativa { color: ", COR_POSITIVA, "; font-weight: 600; }
-      .destaque-cesta .rotulo-cidade {
-        font-size: 18px;
-        font-weight: 700;
-        color: ", COR_DESTAQUE, ";
-        margin-bottom: 2px;
-      }
-      .destaque-cesta .valor-mono {
+      .destaque-cesta .variacao {
         font-family: 'IBM Plex Mono', monospace;
-        font-size: 18px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #000000;
         display: block;
         margin-top: 4px;
       }
@@ -727,7 +735,7 @@ server <- function(input, output, session) {
       filter(Período == ultimo_periodo,
              !is.na(Cesta),
              !is.na(`Variação (%)`)) |> 
-      arrange(Cidade)
+      arrange(desc(Cesta))
     
     if (nrow(dados) == 0) NULL else dados
   })
@@ -756,14 +764,17 @@ server <- function(input, output, session) {
     cards <- lapply(seq_len(nrow(dados)), function(i) {
       linha <- dados[i, ]
       variacao <- linha$`Variação (%)`
-      classe_variacao <- if (variacao >= 0) "variacao-positiva" else "variacao-negativa"
+      classe_fundo <- if (variacao >= 0) "fundo-alta" else "fundo-queda"
       sinal <- if (variacao >= 0) "+" else ""
       
       div(class = "destaque-cesta",
-          div(class = "rotulo-cidade", linha$Cidade),
-          div(class = "valor", paste0("R$ ", scales::number(linha$Cesta, decimal.mark = ",", big.mark = ".", accuracy = 0.01))),
-          div(class = paste("valor-mono", classe_variacao),
-              paste0(sinal, scales::number(variacao, decimal.mark = ",", accuracy = 0.01), "%"))
+          div(class = "topo-cidade", linha$Cidade),
+          div(class = paste("base-variacao", classe_fundo),
+              div(class = "valor",
+                  paste0("R$ ", scales::number(linha$Cesta, decimal.mark = ",", big.mark = ".", accuracy = 0.01))),
+              span(class = "variacao",
+                   paste0(sinal, scales::number(variacao, decimal.mark = ",", accuracy = 0.01), "%"))
+          )
       )
     })
     

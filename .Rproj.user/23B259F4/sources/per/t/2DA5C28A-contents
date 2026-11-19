@@ -52,6 +52,21 @@ cidades <- c(
 month_order <- c("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
                  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro")
 
+MONTH_ABBR_NORM <- c(
+  JAN = "Janeiro",
+  FEV = "Fevereiro",
+  MAR = "Março",
+  ABR = "Abril",
+  MAI = "Maio",
+  JUN = "Junho",
+  JUL = "Julho",
+  AGO = "Agosto",
+  SET = "Setembro",
+  OUT = "Outubro",
+  NOV = "Novembro",
+  DEZ = "Dezembro"
+)
+
 # Data limite: não gera meses "futuros" na expansão do calendário
 data_atual <- Sys.Date()
 
@@ -128,21 +143,46 @@ normalizar_mes <- function(x) {
   }
   
   # Formato texto: ignora maiúsculas/minúsculas e acentos
-  idx <- match(remover_acentos(toupper(x)), MONTH_ORDER_NORM)
-  if (is.na(idx)) {
-    warning(sprintf("Mês não reconhecido: '%s'. Verifique o cabeçalho da planilha.", x))
-    return(NA_character_)
+  x_norm <- remover_acentos(toupper(x))
+  
+  idx <- match(x_norm, MONTH_ORDER_NORM)
+  
+  if (!is.na(idx)) {
+    return(month_order[idx])
   }
-  month_order[idx]
+  
+  # tenta abreviações (JAN, FEV, MAR...)
+  if (x_norm %in% names(MONTH_ABBR_NORM)) {
+    return(MONTH_ABBR_NORM[[x_norm]])
+  }
+  
+  warning(sprintf(
+    "Mês não reconhecido: '%s'. Verifique o cabeçalho da planilha.",
+    x
+  ))
+  
+  NA_character_
 }
 
+# Normalizar nomes de mercados
+normalizar_mercado <- function(x) {
+  
+  x %>%
+    trimws() %>%                         # remove espaços extras
+    remover_acentos() %>%                # remove acentos
+    toupper() %>%                        # caixa única
+    gsub("[[:punct:]]", "", .) %>%
+    gsub("\\s+", " ", .) %>%
+    sub(" .*", "", .)
+  
+}
 # Extrai Mês/Ano (do cabeçalho da 5ª coluna) e o nome do mercado (do
 # cabeçalho da 2ª coluna) de uma planilha bruta, e organiza as colunas.
 processar_planilha <- function(tbl, cidade) {
   col_mes_ano <- names(tbl)[5]   # ex.: "Setembro / 2026", "SETEMBRO/2026", "09/2026"
   col_mercado <- names(tbl)[2]   # nome do mercado pesquisado
   
-  partes <- str_split(col_mes_ano, "/")[[1]]
+  partes <- trimws(str_split(col_mes_ano, "/")[[1]])
   
   novas_colunas <- tibble(
     `Mês`   = rep(normalizar_mes(partes[1]), nrow(tbl)),
@@ -176,7 +216,12 @@ ler_planilhas_cidade <- function(pasta, cidade, data_dir = DATA_DIR) {
     return(NULL)
   }
   
-  file_paths <- list.files(path = caminho, pattern = "\\.xlsx$", full.names = TRUE)
+  file_paths <- list.files(
+    path = caminho,
+    pattern = "\\.xlsx$",
+    full.names = TRUE,
+    ignore.case = TRUE
+  )
   
   if (length(file_paths) == 0) {
     warning(sprintf("Nenhuma planilha .xlsx em '%s' — cidade '%s' ignorada.", caminho, cidade))
@@ -280,8 +325,7 @@ processar_cidade <- function(pasta, cidade, data_dir = DATA_DIR) {
   
   df_bruto <- df_bruto %>%
     mutate(
-      Mercado = str_to_title(Mercado),
-      Mercado = gsub("Komprao", "Komprão", Mercado),
+      Mercado = normalizar_mercado(Mercado),
       Produto = gsub("Açucar Refinado", "Açúcar Refinado", Produto)
     )
   

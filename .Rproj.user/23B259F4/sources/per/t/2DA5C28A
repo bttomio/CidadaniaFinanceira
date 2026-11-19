@@ -3,7 +3,7 @@
     "path": "~/GitHub/CidadaniaFinanceira/dados.R",
     "project_path": "dados.R",
     "type": "r_source",
-    "hash": "1393112813",
+    "hash": "3995124043",
     "contents": "",
     "dirty": false,
     "created": 1778097109493.0,
@@ -12,15 +12,15 @@
     "properties": {
         "source_window_id": "",
         "Source": "Source",
-        "cursorPosition": "13,49",
-        "scrollLine": "0"
+        "cursorPosition": "322,59",
+        "scrollLine": "315"
     },
     "folds": "",
-    "lastKnownWriteTime": 1789673445,
+    "lastKnownWriteTime": 1795114060,
     "encoding": "UTF-8",
     "collab_server": "",
     "source_window": "",
-    "last_content_update": 1789673445308,
+    "last_content_update": 1795114060402,
     "read_only": false,
     "read_only_alternatives": []
 }

@@ -191,6 +191,15 @@ ESTUDANTES_COLABORADORES <- c(
   "Maria Eduarda Viana Gonçalves"
 )
 
+# Novo formulário de envio de dados pela página diretamente
+ENVIO_DISPONIVEL <- tryCatch({
+  source("envio_dados.R", encoding = "UTF-8", local = TRUE)
+  TRUE
+}, error = function(e) {
+  message("Falha ao carregar envio_dados.R: ", conditionMessage(e))
+  FALSE
+})
+
 # Definir a interface do usuário
 ui <- navbarPage(
   title = div(
@@ -637,7 +646,9 @@ ui <- navbarPage(
           )
         )
     )
-  ),  
+  ),
+  # Aba de envio de dados
+  if (ENVIO_DISPONIVEL) aba_envio,
   # Página de "Equipe"
   tabPanel(
     "Equipe",
@@ -686,6 +697,9 @@ ui <- navbarPage(
 
 # Definir a lógica do servidor
 server <- function(input, output, session) {
+  
+  # Aba "Enviar Dados" (formulário de envio)
+  if (ENVIO_DISPONIVEL) servidor_envio(input, output, session)
   
   # Cesta Básica
   output$download_CT_xlsx <- downloadHandler(

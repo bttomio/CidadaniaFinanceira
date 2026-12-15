@@ -780,10 +780,12 @@ server <- function(input, output, session) {
     periodo_anterior <- lubridate::floor_date(periodo_atual, "month") %m-% months(1)
     
     div(class = "inicio-text",
-        "Para ", 
-        tags$strong(formatar_mes_ano_extenso(periodo_atual)),
-        ", estes são os valores e as variações em relação a ",
-        formatar_mes_ano_extenso(periodo_anterior), " para cada cidade:")
+        HTML(paste0(
+          "Para <strong>", formatar_mes_ano_extenso(periodo_atual), "</strong>",
+          ", estes são os valores e as variações em relação a ",
+          formatar_mes_ano_extenso(periodo_anterior),
+          " para cada cidade:"
+        )))
   })
   
   # Cartão de destaque na página inicial com o valor mais recente da cesta básica

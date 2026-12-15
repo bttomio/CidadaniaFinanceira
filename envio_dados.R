@@ -280,7 +280,7 @@ orientacoes_coleta <- div(
       tags$li("Fique atento às unidades de medida das embalagens."),
       tags$li("Digite o preço em reais, com vírgula (ex.: 5,99).")
     ),
-    tags$a("Abrir as orientações completas (PDF)", href = "Orientacoes.pdf",
+    tags$a("Abrir as orientações completas (PDF)", href = "Orientações.pdf",
            target = "_blank", rel = "noopener")
   ),
   checkboxInput("confirma_orientacoes",
@@ -472,7 +472,7 @@ servidor_envio <- function(input, output, session) {
   # Título com o período de referência (sempre o mês atual; não é escolhido)
   output$titulo_envio_ui <- renderUI({
     div(class = "inicio-title",
-        paste0("Envio dos dados de ", formatar_mes_ano(periodo_atual())))
+        paste0("Envio dos dados de ", formatar_mes_ano_extenso(periodo_atual())))
   })
   
   output$status_envio <- renderUI(status())

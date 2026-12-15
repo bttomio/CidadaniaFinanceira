@@ -3,7 +3,7 @@
     "path": "~/GitHub/CidadaniaFinanceira/envio_dados.R",
     "project_path": "envio_dados.R",
     "type": "r_source",
-    "hash": "486989689",
+    "hash": "1077944131",
     "contents": "",
     "dirty": false,
     "created": 1797019416567.0,
@@ -12,15 +12,15 @@
     "properties": {
         "source_window_id": "",
         "Source": "Source",
-        "cursorPosition": "325,0",
+        "cursorPosition": "13,77",
         "scrollLine": "0"
     },
     "folds": "",
-    "lastKnownWriteTime": 1797021668,
+    "lastKnownWriteTime": 1797349063,
     "encoding": "UTF-8",
     "collab_server": "",
     "source_window": "",
-    "last_content_update": 1797021668998,
+    "last_content_update": 1797349063658,
     "read_only": false,
     "read_only_alternatives": []
 }

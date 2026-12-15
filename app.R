@@ -200,6 +200,12 @@ ENVIO_DISPONIVEL <- tryCatch({
   FALSE
 })
 
+# Link que abre uma aba do menu (pelo título do tabPanel).
+link_aba <- function(titulo) {
+  tags$a(titulo, href = "#",
+         onclick = sprintf("$('.navbar a[data-value=\"%s\"]').first().click(); return false;", titulo))
+}
+
 # Definir a interface do usuário
 ui <- navbarPage(
   title = div(
@@ -426,8 +432,17 @@ ui <- navbarPage(
                          ))
                      ),
                      div(class = "inicio-text",
-                         "Escolha uma das opções no menu acima para visualizar os dados da cesta básica e dos produtos analisados."),
-                     br(),
+                         "Escolha uma das opções no menu acima para visualizar os dados da cesta básica e dos produtos analisados. ",
+                         HTML(paste0(
+                           "Você também pode contribuir com o projeto enviando preços coletados no seu mercado em ",
+                           as.character(link_aba("Enviar Dados")),
+                           ", ver as reportagens sobre o projeto na mídia em ",
+                           as.character(link_aba("Mídia")),
+                           " e conhecer a equipe em ",
+                           as.character(link_aba("Equipe")),
+                           "."
+                         ))
+                     ),
                      uiOutput("texto_destaque_ui"),
                      uiOutput("destaque_cesta_ui"),
                      br(),
@@ -616,6 +631,9 @@ ui <- navbarPage(
            )
   ),
   
+  # Aba de envio de dados
+  if (ENVIO_DISPONIVEL) aba_envio,
+  
   # Página de "Mídia"
   tabPanel(
     "Mídia",
@@ -647,8 +665,6 @@ ui <- navbarPage(
         )
     )
   ),
-  # Aba de envio de dados
-  if (ENVIO_DISPONIVEL) aba_envio,
   # Página de "Equipe"
   tabPanel(
     "Equipe",
@@ -753,7 +769,7 @@ server <- function(input, output, session) {
     
     if (nrow(dados) == 0) NULL else dados
   })
- 
+  
   # Texto dinâmico para o destaque na página inicial com o valor mais recente da cesta básica
   
   output$texto_destaque_ui <- renderUI({
@@ -769,7 +785,7 @@ server <- function(input, output, session) {
         ", estes são os valores e as variações em relação a ",
         formatar_mes_ano_extenso(periodo_anterior), " para cada cidade:")
   })
- 
+  
   # Cartão de destaque na página inicial com o valor mais recente da cesta básica
   output$destaque_cesta_ui <- renderUI({
     dados <- ultimo_valor_cesta()
@@ -804,7 +820,7 @@ server <- function(input, output, session) {
     div(class = "info-box", paste("Última atualização:", formatar_mes_ano(ultima_data)))
   })
   
-
+  
   # Filtrar dados da Cesta Básica com base nas seleções do usuário
   dados_filtrados <- reactive({
     CT %>%

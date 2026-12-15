@@ -1,9 +1,13 @@
 # ===========================================================================
 # envio_dados.R — Aba "Enviar Dados" (formulário online) do painel
 #
-# Fluxo: a pessoa escolhe cidade, mercado e mês, preenche marcas e preços dos
-# 13 produtos e clica em "Enviar". O app valida e grava um arquivo .csv na
-# pasta `uploads/` do repositório no GitHub (um arquivo por mercado/mês).
+# Fluxo: a pessoa lê as orientações de coleta e confirma que as seguiu, informa
+# nome, cidade e mercado, preenche marcas e preços dos 13 produtos e clica em
+# "Enviar". O mês de referência é sempre o mês atual. O app valida e grava na
+# pasta `uploads/` do repositório no GitHub:
+#   - um arquivo .csv com os preços (sem o nome da pessoa), por envio;
+#   - uma linha no arquivo único `registro_envios.csv` (nome, cidade, mercado,
+#     período e nome do arquivo de preços).
 #
 # Carregado pelo app.R com source("envio_dados.R"). Usa objetos do app.R:
 # CT, NOMES_MES_PT e TABELA_REFERENCIA.
@@ -19,6 +23,7 @@ GITHUB_OWNER  <- "bttomio"
 GITHUB_REPO   <- "cidadania-financeira-cesta-basica"
 GITHUB_BRANCH <- "main"
 GITHUB_PASTA  <- "uploads"
+GITHUB_REGISTRO <- "registro_envios.csv"   # fica em uploads/
 
 # Produtos vendidos a granel sem marca (como na planilha): só um preço.
 PRODUTOS_SEM_MARCA <- c("Pão Francês", "Batata", "Tomate")
@@ -33,6 +38,27 @@ N_MARCAS           <- 3   # máximo de marcas/preços por produto
 EMBALAGEM_FORM <- list(
   Manteiga = list(texto = "200 g", quantidade = 0.2)
 )
+
+# Dicas exibidas em cada cartão de produto (conforme o PDF "Orientações para coleta
+# de dados"). Os nomes precisam ser iguais aos da coluna Produto da TABELA_REFERENCIA.
+DICAS_PRODUTO <- list(
+  "Arroz tipo 1"     = "Tipo 1 parboilizado. Se o preço por quilo da embalagem de 5 kg for mais barato, informe o valor por quilo dessa embalagem.",
+  "Açúcar Refinado"  = "Açúcar refinado. Se o preço por quilo da embalagem de 5 kg for mais barato, informe o valor por quilo dessa embalagem.",
+  "Farinha de Trigo" = "Se o preço por quilo da embalagem de 5 kg for mais barato, informe o valor por quilo dessa embalagem.",
+  "Feijão Preto"     = "Feijão preto, pacote de 1 kg.",
+  "Manteiga"         = "Digite o preço da embalagem de 200 g (o formulário converte para 500 g). Se só houver embalagem de 1 kg, digite o preço dela dividido por 5.",
+  "Carne"            = "Carne bovina de primeira, sem osso, preço por quilo. Informe um corte em cada campo: coxão mole, coxão duro e patinho.",
+  "Pão Francês"      = "Pão francês (pãozinho), preço por quilo.",
+  "Batata"           = "Batata inglesa lavada, preço por quilo.",
+  "Leite"            = "Leite integral UHT, caixa de 1 litro.",
+  "Banana"           = "Tipo prata ou caturra, preço por quilo. Informe o tipo no campo Nome."
+)
+
+# Aviso no console se algum nome de DICAS_PRODUTO não existir na TABELA_REFERENCIA.
+.dicas_sem_produto <- setdiff(names(DICAS_PRODUTO), TABELA_REFERENCIA$Produto)
+if (length(.dicas_sem_produto))
+  message("DICAS_PRODUTO: produto(s) sem correspondência na TABELA_REFERENCIA: ",
+          paste(.dicas_sem_produto, collapse = ", "))
 
 # ---------------------------------------------------------------------------
 # Funções auxiliares
@@ -138,6 +164,72 @@ enviar_para_github <- function(caminho_local, nome_remoto, mensagem) {
   list(ok = resp_status(resp) %in% c(200, 201), status = resp_status(resp), corpo = corpo)
 }
 
+# Acrescenta uma linha ao arquivo único de registro no GitHub.
+# Cria o arquivo (com cabeçalho) se ainda não existir; refaz a tentativa em caso de conflito.
+registrar_envio <- function(registro, nome_remoto = GITHUB_REGISTRO, tentativas = 5) {
+  token <- Sys.getenv("GITHUB_PAT")
+  if (!nzchar(token)) stop("Token do GitHub não configurado no servidor.")
+  
+  url <- sprintf("https://api.github.com/repos/%s/%s/contents/%s/%s",
+                 GITHUB_OWNER, GITHUB_REPO, GITHUB_PASTA, nome_remoto)
+  
+  csv_texto <- function(df, cabecalho) {
+    paste0(paste(utils::capture.output(
+      utils::write.table(df, sep = ",", row.names = FALSE, col.names = cabecalho,
+                         qmethod = "double")), collapse = "\n"), "\n")
+  }
+  
+  ultimo <- list(ok = FALSE, corpo = list(message = "Sem resposta do GitHub."))
+  
+  for (t in seq_len(tentativas)) {
+    # 1. Lê a versão atual (se existir) para obter conteúdo e sha
+    r_get <- request(url) |>
+      req_auth_bearer_token(token) |>
+      req_headers(Accept = "application/vnd.github+json") |>
+      req_url_query(ref = GITHUB_BRANCH) |>
+      req_error(is_error = function(r) FALSE) |>
+      req_perform()
+    
+    sha <- NULL
+    if (resp_status(r_get) == 200) {
+      corpo <- resp_body_json(r_get)
+      sha   <- corpo$sha
+      atual <- rawToChar(base64enc::base64decode(gsub("\\s", "", corpo$content)))
+      Encoding(atual) <- "UTF-8"
+      if (!endsWith(atual, "\n")) atual <- paste0(atual, "\n")
+      novo <- paste0(atual, csv_texto(registro, cabecalho = FALSE))
+    } else if (resp_status(r_get) == 404) {
+      novo <- csv_texto(registro, cabecalho = TRUE)   # primeiro envio: cria com cabeçalho
+    } else {
+      return(list(ok = FALSE,
+                  corpo = list(message = paste("Falha ao ler o registro (HTTP", resp_status(r_get), ")."))))
+    }
+    
+    # 2. Grava a nova versão
+    corpo_put <- list(message = paste0("Registro: ", registro$Cidade, " / ", registro$Mercado),
+                      content = base64enc::base64encode(charToRaw(enc2utf8(novo))),
+                      branch  = GITHUB_BRANCH)
+    if (!is.null(sha)) corpo_put$sha <- sha
+    
+    r_put <- request(url) |>
+      req_auth_bearer_token(token) |>
+      req_headers(Accept = "application/vnd.github+json") |>
+      req_body_json(corpo_put) |>
+      req_method("PUT") |>
+      req_error(is_error = function(r) FALSE) |>
+      req_perform()
+    
+    st <- resp_status(r_put)
+    ultimo <- list(ok = st %in% c(200, 201), status = st,
+                   corpo = tryCatch(resp_body_json(r_put), error = function(e) list(message = "Resposta inesperada do GitHub.")))
+    
+    if (ultimo$ok) return(ultimo)
+    if (!st %in% c(409, 422)) return(ultimo)   # só repete em caso de conflito
+    Sys.sleep(runif(1, 0.3, 1.2))              # espera aleatória antes de reler
+  }
+  ultimo
+}
+
 # ---------------------------------------------------------------------------
 # Interface
 # ---------------------------------------------------------------------------
@@ -161,11 +253,39 @@ cartao_produto <- function(i) {
                   placeholder = "0,00", width = "100%"))
   })
   
+  dica <- DICAS_PRODUTO[[ref$Produto]]
+  
   div(class = "cartao-produto",
       div(class = "cartao-titulo", ref$Produto,
           span(class = "cartao-detalhe", detalhe)),
+      if (!is.null(dica)) div(class = "cartao-dica", dica),
       div(class = "slots", slots))
 }
+
+# Orientações gerais de coleta + confirmação obrigatória.
+# O PDF completo deve estar em www/Orientacoes.pdf.
+orientacoes_coleta <- div(
+  class = "orientacoes",
+  tags$details(
+    open = NA,   # remova `open = NA` para o bloco começar recolhido
+    tags$summary("Orientações para a coleta de preços"),
+    tags$ul(
+      tags$li("Faça a coleta sempre no mesmo dia da semana, entre o 1º dia do mês e o 5º dia útil. ",
+              "Se nesse dia for feriado ou houver outra ocorrência (como greve de ônibus), ",
+              "faça a coleta no mesmo dia da semana na segunda semana do mês."),
+      tags$li("Pesquise três marcas ou tipos por produto, priorizando as de menor valor. ",
+              "Mantenha as mesmas marcas em todas as coletas; se uma faltar, escolha a mais barata ",
+              "como substituta e passe a usá-la sempre."),
+      tags$li("Siga o tipo e a embalagem indicados em cada produto, logo abaixo."),
+      tags$li("Fique atento às unidades de medida das embalagens."),
+      tags$li("Digite o preço em reais, com vírgula (ex.: 5,99).")
+    ),
+    tags$a("Abrir as orientações completas (PDF)", href = "Orientacoes.pdf",
+           target = "_blank", rel = "noopener")
+  ),
+  checkboxInput("confirma_orientacoes",
+                "Confirmo que segui as orientações de coleta de preços.", value = FALSE)
+)
 
 aba_envio <- tabPanel(
   "Enviar Dados",
@@ -179,6 +299,14 @@ aba_envio <- tabPanel(
       .slots { display:flex; flex-wrap:wrap; gap:12px; }
       .slot-preco { flex:1 1 200px; min-width:180px; }
       .slot-preco .form-group { margin-bottom:6px; }
+      .cartao-dica { font-size:13px; color:#6b7280; background:#FAF7F0; border-radius:6px;
+                     padding:4px 10px; margin-bottom:8px; }
+      .orientacoes { background:#FAF7F0; border:1px solid #E5E1D8; border-left:4px solid #E8A23D;
+                     border-radius:10px; padding:10px 16px; margin-bottom:16px; }
+      .orientacoes summary { font-weight:700; font-size:16px; cursor:pointer; }
+      .orientacoes ul { margin:10px 0 8px 0; padding-left:20px; }
+      .orientacoes li { margin-bottom:4px; }
+      .orientacoes .form-group { margin:10px 0 0 0; }
     ")),
     tags$script(HTML("
       $(document).on('shiny:connected', function() {
@@ -193,6 +321,7 @@ aba_envio <- tabPanel(
             div(class = "inicio-text",
                 "Preencha os preços coletados em um mercado. Para outro mercado, envie novamente."),
             div(class = "form-envio",
+                orientacoes_coleta,
                 fluidRow(
                   column(6, textInput("nome_envio", "Seu nome completo", width = "100%")),
                   column(6, radioButtons("equipe_envio", "Incluir meu nome na equipe do projeto?",
@@ -247,6 +376,11 @@ servidor_envio <- function(input, output, session) {
   
   observeEvent(input$btn_enviar, {
     
+    # 0. Confirmação de que seguiu as orientações de coleta
+    if (!isTRUE(input$confirma_orientacoes)) {
+      status(caixa("Confirme que seguiu as orientações de coleta antes de enviar.", "#C1502E")); return()
+    }
+    
     # 1. Campos gerais
     nome <- gsub("\\s+", " ", trimws(input$nome_envio))
     if (!nome_completo_valido(nome)) {
@@ -272,10 +406,10 @@ servidor_envio <- function(input, output, session) {
     
     data_ref <- periodo_atual()   # sempre o mês atual; não é escolhido pela pessoa
     
+    agora <- format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "America/Sao_Paulo")
+    
     dados <- cbind(Cidade = cidade, Mercado = mercado, Data = format(data_ref),
-                   `Responsável` = nome,
-                   Incluir_na_equipe = if (identical(input$equipe_envio, "Sim")) "Sim" else "Não",
-                   form$dados, Enviado_em = format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "America/Sao_Paulo"),
+                   form$dados, Enviado_em = agora,
                    stringsAsFactors = FALSE)
     
     # 3. Evita envio duplicado do mesmo conteúdo
@@ -285,7 +419,7 @@ servidor_envio <- function(input, output, session) {
       status(caixa("Estes dados já foram enviados.", "#E8A23D")); return()
     }
     
-    # 4. Grava CSV temporário e envia: AAAA-MM_Cidade_Mercado_AAAAMMDDHHMMSS.csv
+    # 4. Envia os preços e, se der certo, acrescenta a linha ao registro único
     tmp <- tempfile(fileext = ".csv")
     on.exit(unlink(tmp), add = TRUE)
     utils::write.csv(dados, tmp, row.names = FALSE, fileEncoding = "UTF-8")
@@ -297,19 +431,39 @@ servidor_envio <- function(input, output, session) {
     nome_remoto <- gsub("[^A-Za-z0-9._-]", "_", nome_remoto)
     
     res <- withProgress(message = "Enviando...", value = 0.5, {
-      tryCatch(
+      r <- tryCatch(
         enviar_para_github(tmp, nome_remoto,
-                           paste0("Dados: ", cidade, " / ", mercado, " / ",
-                                  format(data_ref, "%m/%Y"))),
+                           paste0("Dados: ", cidade, " / ", mercado, " / ", format(data_ref, "%m/%Y"))),
         error = function(e) list(ok = FALSE, corpo = list(message = conditionMessage(e)))
       )
+      if (isTRUE(r$ok)) {
+        registro <- data.frame(
+          `Responsável`     = nome,
+          Incluir_na_equipe = if (identical(input$equipe_envio, "Sim")) "Sim" else "Não",
+          Cidade            = cidade,
+          Mercado           = mercado,
+          `Período`         = format(data_ref, "%Y-%m"),
+          Arquivo           = nome_remoto,
+          Enviado_em        = agora,
+          check.names = FALSE, stringsAsFactors = FALSE)
+        r$registro <- tryCatch(
+          registrar_envio(registro),
+          error = function(e) list(ok = FALSE, corpo = list(message = conditionMessage(e)))
+        )
+      }
+      r
     })
     
     if (isTRUE(res$ok)) {
       ultimo_enviado(chave)
       limpar_formulario()
-      status(caixa(sprintf("Dados de %s (%s) enviados com sucesso. Obrigado!", mercado, cidade),
-                   "#3B7A57"))
+      if (isTRUE(res$registro$ok)) {
+        status(caixa(sprintf("Dados de %s (%s) enviados com sucesso. Obrigado!", mercado, cidade),
+                     "#3B7A57"))
+      } else {
+        status(caixa(sprintf("Os preços de %s (%s) foram enviados, mas não foi possível gravar o registro do seu nome. Avise a coordenação do projeto.",
+                             mercado, cidade), "#E8A23D"))
+      }
     } else {
       status(caixa(paste("Falha no envio:", res$corpo$message), "#C1502E"))
     }

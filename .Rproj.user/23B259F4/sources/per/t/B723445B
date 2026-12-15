@@ -3,7 +3,7 @@
     "path": "~/GitHub/CidadaniaFinanceira/app.R",
     "project_path": "app.R",
     "type": "r_source",
-    "hash": "2234642668",
+    "hash": "144637643",
     "contents": "",
     "dirty": false,
     "created": 1780352682827.0,
@@ -12,15 +12,16 @@
     "properties": {
         "source_window_id": "",
         "Source": "Source",
-        "cursorPosition": "186,22",
-        "scrollLine": "179"
+        "cursorPosition": "445,37",
+        "scrollLine": "433",
+        "docOutlineVisible": "0"
     },
     "folds": "",
-    "lastKnownWriteTime": 1797018742,
+    "lastKnownWriteTime": 1797351096,
     "encoding": "UTF-8",
     "collab_server": "",
     "source_window": "",
-    "last_content_update": 1797018742225,
+    "last_content_update": 1797351096414,
     "read_only": false,
     "read_only_alternatives": []
 }

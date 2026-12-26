@@ -11,7 +11,8 @@
 # COMO ADICIONAR UMA NOVA CIDADE
 # -------------------------------
 #   1) Crie a pasta data/<NomeDaPasta>/ com as planilhas .xlsx da
-#      cidade, seguindo o mesmo padrão das demais (ver README).
+#      cidade, seguindo o mesmo padrão das demais (ver README). O mês e
+#      o ano vêm do nome do arquivo, ex.: "Outubro 2026 - Koch.xlsx".
 #   2) Adicione uma linha ao vetor `cidades` logo abaixo, no formato
 #      NomeDaPasta = "Nome de Exibição".
 #   3) Rode o script novamente. Nenhuma outra alteração é necessária
@@ -46,7 +47,8 @@ cidades <- c(
   Navegantes   = "Navegantes",
   Timbo        = "Timbó",
   Balneario    = "Balneário Camboriú",
-  Pomerode     = "Pomerode"
+  Pomerode     = "Pomerode",
+  "Itajaí"     = "Itajaí"
 )
 
 month_order <- c("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
@@ -71,12 +73,34 @@ MONTH_ABBR_NORM <- c(
 data_atual <- Sys.Date()
 
 # Quantidade padrão (por mês, para 1 pessoa adulta) de cada produto da
-# cesta básica — metodologia DIEESE, Região 3 (Santa Catarina)
-quantidade_data <- tibble::tibble(
-  Produto = c("Arroz tipo 1", "Açúcar Refinado", "Café em pó", "Farinha de Trigo", "Feijão Preto",
-              "Manteiga", "Óleo de Soja", "Carne", "Pão Francês", "Batata", "Tomate", "Leite", "Banana"),
-  Quantidade = c(3, 3, 0.6, 1.5, 4.5, 0.75, 0.9, 6.6, 6, 6, 9, 7.5, 1.2)
+# cesta básica — metodologia DIEESE, Região 3 (Santa Catarina) — e
+# embalagem a que se refere o preço coletado, ambas em kg ou litros.
+# Ex.: o preço do café é o do pacote de 0,5 kg; como a cesta pede 0,6 kg,
+# entram 1,2 pacotes por mês.
+quantidade_data <- tibble::tribble(
+  ~Produto,            ~Qtd_mes, ~Embalagem,
+  "Arroz tipo 1",      3,        1,
+  "Açúcar Refinado",   3,        1,
+  "Café em pó",        0.6,      0.5,
+  "Farinha de Trigo",  1.5,      1,
+  "Feijão Preto",      4.5,      1,
+  "Manteiga",          0.75,     0.5,
+  "Óleo de Soja",      0.9,      0.9,
+  "Carne",             6.6,      1,
+  "Pão Francês",       6,        1,
+  "Batata",            6,        1,
+  "Tomate",            9,        1,
+  "Leite",             7.5,      1,
+  "Banana",            NA,       1     # calculada por kg_banana()
 )
+
+# Banana: a cesta prevê 90 unidades (7,5 dúzias) por mês, mas o preço é
+# coletado por kg. O DIEESE converte kg em dúzia com um fator por tipo:
+# 1,2 kg para a prata (ou branca) e 1,8 kg para a caturra (ou nanica).
+# https://www.dieese.org.br/metodologia/metodologiaCestaBasica2016.pdf
+DUZIAS_BANANA    <- 7.5
+KG_DUZIA_PRATA   <- 1.2
+KG_DUZIA_CATURRA <- 1.8
 
 # ------------------------------------------------------------
 # 2. Funções auxiliares
@@ -176,32 +200,145 @@ normalizar_mercado <- function(x) {
     sub(" .*", "", .)
   
 }
-# Extrai Mês/Ano (do cabeçalho da 5ª coluna) e o nome do mercado (do
-# cabeçalho da 2ª coluna) de uma planilha bruta, e organiza as colunas.
-processar_planilha <- function(tbl, cidade) {
-  col_mes_ano <- names(tbl)[5]   # ex.: "Setembro / 2026", "SETEMBRO/2026", "09/2026"
-  col_mercado <- names(tbl)[2]   # nome do mercado pesquisado
+
+# Lê uma planilha a partir da linha "MERCADO", pulando o que houver antes
+# dela (ex.: um "_" digitado por engano na primeira célula).
+ler_planilha <- function(arquivo) {
+  for (pular in 0:10) {
+    tbl <- suppressMessages(read_excel(arquivo, skip = pular))
+    if (identical(names(tbl)[1], "MERCADO")) return(tbl)
+  }
+  stop(sprintf("Cabeçalho 'MERCADO' não encontrado em '%s'.", arquivo))
+}
+
+# Mês e ano da coleta. Vale o nome do arquivo ("Outubro 2026 - Koch.xlsx"),
+# porque o cabeçalho da planilha às vezes traz erro de digitação ou o mês
+# anterior. Se o nome não seguir esse padrão, usa o cabeçalho, em formatos
+# como "Setembro / 2026", "SETEMBRO/2026" ou "09/2026".
+ler_periodo <- function(arquivo, cabecalho) {
+  partes  <- trimws(str_split(cabecalho, "/")[[1]])
+  mes_cab <- suppressWarnings(normalizar_mes(partes[1]))
+  ano_cab <- partes[2]
   
-  partes <- trimws(str_split(col_mes_ano, "/")[[1]])
+  nome     <- str_match(basename(arquivo), "^\\s*(\\S+)\\s+(\\d{4})\\s*-")
+  mes_nome <- suppressWarnings(normalizar_mes(nome[2]))
+  ano_nome <- nome[3]
   
-  novas_colunas <- tibble(
-    `Mês`   = rep(normalizar_mes(partes[1]), nrow(tbl)),
-    Ano     = rep(trimws(partes[2]), nrow(tbl)),
-    Cidade  = rep(cidade, nrow(tbl)),
-    Mercado = rep(col_mercado, nrow(tbl))
-  )
+  if (is.na(mes_nome)) {
+    if (is.na(mes_cab)) warning(sprintf("Mês não reconhecido em '%s'.", arquivo))
+    return(list(mes = mes_cab, ano = ano_cab))
+  }
+  if (!identical(c(mes_nome, ano_nome), c(mes_cab, ano_cab))) {
+    message(sprintf("  Conferir '%s': o cabeçalho diz '%s'; usado o nome do arquivo.",
+                    basename(arquivo), cabecalho))
+  }
+  list(mes = mes_nome, ano = ano_nome)
+}
+
+# Converte em número o que foi digitado na planilha, inclusive preços
+# gravados como texto ("2.59" ou "2,59"). O que não for número vira NA.
+para_numero <- function(x) {
+  suppressWarnings(as.numeric(gsub(",", ".", x, fixed = TRUE)))
+}
+
+# Células de marcas ou de preços (6ª a 8ª colunas) em uma linha da planilha
+celulas <- function(tbl, linha) {
+  if (is.na(linha) || linha > nrow(tbl)) return(rep(NA_character_, 3))
+  unlist(tbl[linha, 6:8], use.names = FALSE)
+}
+
+# Preços digitados para o produto da linha `i`: ficam na linha de baixo ou,
+# em algumas planilhas, na própria linha do produto. Ignora vazios e zeros.
+precos_digitados <- function(tbl, i) {
+  for (linha in c(i + 1, i)) {
+    precos <- para_numero(celulas(tbl, linha))
+    precos <- precos[!is.na(precos) & precos > 0]
+    if (length(precos) > 0) return(precos)
+  }
+  numeric(0)
+}
+
+# Confere a média anotada na planilha com os preços digitados e a recalcula
+# quando não batem (média de outro mês, fórmula incompleta, preço gravado
+# como texto ou zero no lugar de vazio). Retorna a média e, se for o caso,
+# um aviso do que foi feito.
+revisar_media <- function(produto, media, embalagem, marcas, precos) {
+  resposta <- function(valor, aviso = NA_character_) {
+    tibble(Produto = produto, `Preço médio` = round(valor, 2), Aviso = aviso)
+  }
   
-  bind_cols(tbl, novas_colunas) %>%
-    select(-c(2:8)) %>%
-    rename(
-      Produto = MERCADO,
-      `Preço médio` = ...9
+  if (length(precos) == 0) {
+    return(resposta(NA_real_, if (is.na(media)) NA_character_ else "média sem preço digitado, ignorada"))
+  }
+  if (produto != "Banana" && any(grepl("CATURRA", toupper(marcas)))) {
+    return(resposta(NA_real_, "preço da banana na linha de outro produto, ignorado"))
+  }
+  
+  calculada <- mean(precos)
+  # Em pacotes de 5 kg, a média da planilha já é por kg
+  if (isTRUE(embalagem == 5) || isTRUE(abs(calculada / 5 - media) <= 0.02)) {
+    calculada <- calculada / 5
+  }
+  
+  if (isTRUE(abs(calculada - media) <= 0.02)) return(resposta(media))
+  # Um preço com mais do dobro do outro sugere erro de digitação no preço
+  if (!is.na(media) && max(precos) > 2 * min(precos)) {
+    return(resposta(media, "preços muito diferentes entre si, mantida a média da planilha"))
+  }
+  resposta(calculada, "média recalculada com os preços digitados")
+}
+
+# Kg de banana por mês, conforme o tipo anotado na planilha. Se houver mais
+# de um tipo, a média é ponderada pelos preços, o que equivale a converter
+# cada preço em dúzia antes de tirar a média. Sem o tipo anotado, considera
+# a caturra, a mais pesquisada no projeto.
+kg_banana <- function(tipos, precos) {
+  kg_duzia <- ifelse(grepl("PRATA|BRANCA", remover_acentos(toupper(tipos))),
+                     KG_DUZIA_PRATA, KG_DUZIA_CATURRA)
+  precos   <- para_numero(precos)
+  validos  <- !is.na(precos) & precos > 0
+  if (!any(validos)) return(DUZIAS_BANANA * kg_duzia[1])
+  DUZIAS_BANANA * weighted.mean(kg_duzia[validos], precos[validos])
+}
+
+# Lê uma planilha e organiza as colunas: produto, preço médio, embalagem
+# pesquisada, mês/ano, cidade e mercado. Cada produto ocupa duas linhas: a
+# primeira tem a embalagem (4ª coluna), as marcas (6ª a 8ª) e a média (9ª);
+# a segunda, os preços digitados (6ª a 8ª).
+processar_planilha <- function(arquivo, cidade) {
+  tbl     <- ler_planilha(arquivo)
+  periodo <- ler_periodo(arquivo, names(tbl)[5])
+  linhas  <- which(!tbl$MERCADO %in% c(NA, "MERCADO", "Produto"))
+  banana  <- match("Banana", tbl$MERCADO)
+  
+  itens <- map_dfr(linhas, function(i) {
+    embalagem <- para_numero(tbl[[4]][i])
+    revisar_media(
+      produto   = tbl$MERCADO[i],
+      media     = para_numero(tbl[[9]][i]),
+      embalagem = embalagem,
+      marcas    = celulas(tbl, i),
+      precos    = precos_digitados(tbl, i)
     ) %>%
-    mutate_at(vars(2), as.numeric) %>%
+      mutate(Qtd_planilha = embalagem)
+  })
+  
+  # Mostra no console o que precisa ser conferido na planilha
+  avisos <- filter(itens, !is.na(Aviso))
+  for (aviso in unique(avisos$Aviso)) {
+    message(sprintf("  Conferir '%s': %s (%s).", basename(arquivo), aviso,
+                    paste(avisos$Produto[avisos$Aviso == aviso], collapse = ", ")))
+  }
+  
+  itens %>%
     filter(!is.na(`Preço médio`)) %>%
+    select(-Aviso) %>%
     mutate(
-      `Preço médio` = round(`Preço médio`, 2),
-      Ano = trimws(Ano)
+      Kg_banana = kg_banana(celulas(tbl, banana), celulas(tbl, banana + 1)),
+      `Mês`     = periodo$mes,
+      Ano       = periodo$ano,
+      Cidade    = cidade,
+      Mercado   = names(tbl)[2]
     )
 }
 
@@ -228,7 +365,7 @@ ler_planilhas_cidade <- function(pasta, cidade, data_dir = DATA_DIR) {
     return(NULL)
   }
   
-  map_dfr(file_paths, ~ processar_planilha(read_excel(.x), cidade))
+  map_dfr(file_paths, ~ processar_planilha(.x, cidade))
 }
 
 # Preço médio de cada produto no mês, excluindo o menor/maior valor
@@ -250,10 +387,9 @@ calcular_media_produto <- function(df_cidade) {
     select(-n_obs, -min_value, -max_value, -diff_rel, -rank_asc, -rank_desc) %>%
     summarise(
       `Média (produto)` = mean(`Preço médio`),
-      Quantidade = first(Quantidade),
+      Total = mean(Total),
       .groups = "drop"
-    ) %>%
-    mutate(Total = `Média (produto)` * Quantidade)
+    )
 }
 
 # Soma o total (já tratado) de cada produto = valor da cesta no mês
@@ -332,8 +468,15 @@ processar_cidade <- function(pasta, cidade, data_dir = DATA_DIR) {
   df_cidade <- df_bruto %>%
     left_join(quantidade_data, by = "Produto") %>%
     mutate(
-      Total = `Preço médio` * Quantidade,
-      Mês   = factor(Mês, levels = month_order)
+      # Café, manteiga e óleo têm preço por embalagem: se a planilha usou outro
+      # tamanho (ex.: manteiga de 200 g), converte para a embalagem de referência.
+      # Nos demais o preço médio já é por kg ou litro, mesmo em pacotes de 5 kg.
+      `Preço médio` = ifelse(Embalagem != 1 & coalesce(Qtd_planilha, 0) > 0,
+                             round(`Preço médio` * Embalagem / Qtd_planilha, 2),
+                             `Preço médio`),
+      Qtd_mes = ifelse(Produto == "Banana", Kg_banana, Qtd_mes),
+      Total   = `Preço médio` * Qtd_mes / Embalagem,   # gasto mensal com o produto
+      Mês     = factor(Mês, levels = month_order)
     ) %>%
     arrange(Ano, Mês)
   

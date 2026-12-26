@@ -26,6 +26,33 @@ LOGO_PATH          <- "logo.jpg"  # deve estar na pasta www/
 YOUTUBE_PLAYLIST   <- "https://youtube.com/playlist?list=PLAL8vVk6Z3KDgc7DBFHEa8ddIM5dTgBh-&si=0QSsK_77HA874AxZ"
 GLOBOPLAY_URL      <- "https://globoplay.globo.com/v/13715431/"
 
+# Objetivos de Desenvolvimento Sustentável (ODS) mostrados na página inicial:
+# arquivo do ícone oficial (em www/) e nome do objetivo.
+ODS <- c(
+  "ods-2.png"  = "ODS 2: Fome Zero e Agricultura Sustentável",
+  "ods-4.png"  = "ODS 4: Educação de Qualidade",
+  "ods-17.png" = "ODS 17: Parcerias e Meios de Implementação"
+)
+ODS_URL            <- "https://brasil.un.org/pt-br/sdgs"
+ODS_DIRETRIZES_URL <- "https://www.un.org/sustainabledevelopment/wp-content/uploads/2023/09/E_SDG_Guidelines_Sep20238.pdf"
+
+# Salário mínimo nacional (R$) e jornada mensal (horas), usados na sub-aba
+# "Salário Mínimo". Acrescente uma linha a cada reajuste: sem o valor do ano,
+# os meses dele ficam fora da sub-aba.
+# Jornada: a Emenda Constitucional 141/2026 reduz as 220 horas para 210 em
+# 16/12/2026 e para 200 em 16/12/2027. Como a coleta é feita no início do mês,
+# cada mudança entra aqui em janeiro (use 200 na linha de 2028).
+SALARIO_MINIMO <- tibble::tribble(
+  ~Início,       ~Valor, ~Jornada,
+  "2023-01-01",  1302,   220,
+  "2023-05-01",  1320,   220,
+  "2024-01-01",  1412,   220,
+  "2025-01-01",  1518,   220,
+  "2026-01-01",  1621,   220,
+  "2027-01-01",  1743,   210
+)
+DESCONTO_INSS <- 0.075   # contribuição de quem recebe um salário mínimo
+
 # Nomes dos meses em português, usados para exibição sem depender da
 # configuração de locale do sistema operacional (mais portável entre
 # Windows/Mac/Linux e entre serviços de hospedagem).
@@ -55,14 +82,21 @@ formato_reais <- function(v) {
   paste0("R$ ", scales::number(v, decimal.mark = ",", accuracy = 0.01))
 }
 
+# Horas decimais como "110h33"
+formato_horas <- function(h) {
+  minutos <- round(h * 60)
+  ifelse(is.na(h), NA_character_, sprintf("%.0fh%02.0f", minutos %/% 60, minutos %% 60))
+}
+
 # Gráficos
 grafico_serie <- function(dados, coluna, formato, titulo, y_lab,
                           x_lab = "Período", linha_zero = FALSE,
-                          y_labels = waiver()) {
+                          y_labels = waiver(), cor_sem_variacao = NA_character_) {
   dados <- dados %>%
     arrange(Período) %>%
     mutate(valor   = .data[[coluna]],
-           cor     = ifelse(`Variação (%)` >= 0, COR_NEGATIVA, COR_POSITIVA),
+           cor     = coalesce(ifelse(`Variação (%)` >= 0, COR_NEGATIVA, COR_POSITIVA),
+                              cor_sem_variacao),
            cor_seg = dplyr::lead(cor),
            rotulo  = formato(valor),
            xend    = dplyr::lead(Período),
@@ -151,6 +185,22 @@ PRECOS$Período   <- as.Date(PRECOS$Período)
 # Garantir que a coluna 'Mês' seja tratada como um fator ordenado cronologicamente
 CT$Mês       <- factor(CT$Mês,       levels = NOMES_MES_PT, ordered = TRUE)
 VAR_PROD$Mês <- factor(VAR_PROD$Mês, levels = NOMES_MES_PT, ordered = TRUE)
+
+# Cesta em relação ao salário mínimo: horas de trabalho para comprá-la e parte
+# do salário líquido que ela consome (cálculo do DIEESE)
+SALARIO_MINIMO$Início <- as.Date(SALARIO_MINIMO$Início)
+CESTA_SM <- CT %>%
+  mutate(linha = findInterval(Período, SALARIO_MINIMO$Início),
+         linha = ifelse(Ano > format(max(SALARIO_MINIMO$Início), "%Y"), NA, linha),
+         `Salário mínimo`         = SALARIO_MINIMO$Valor[linha],
+         `Horas de trabalho`      = Cesta * SALARIO_MINIMO$Jornada[linha] / `Salário mínimo`,
+         `% do salário líquido`   = 100 * Cesta / (`Salário mínimo` * (1 - DESCONTO_INSS))) %>%
+  arrange(Cidade, Período) %>%
+  group_by(Cidade) %>%
+  mutate(`Variação (%)` = 100 * (`Horas de trabalho` / lag(`Horas de trabalho`) - 1)) %>%
+  ungroup() %>%
+  select(Cidade, Ano, Mês, Cesta, `Salário mínimo`, `Horas de trabalho`,
+         `% do salário líquido`, `Variação (%)`, Período)
 
 # Tabela de referência: embalagem, unidade e quantidade padrão de cada produto
 TABELA_REFERENCIA <- tibble::tribble(
@@ -387,6 +437,38 @@ ui <- navbarPage(
         max-width: 200px;
         margin-top: 20px;
       }
+      .logos-inicio {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 24px;
+        margin-top: 20px;
+      }
+      .logos-inicio .inicio-logo {
+        margin-top: 0;
+      }
+      .logos-ods {
+        display: flex;
+        gap: 10px;
+        padding-left: 24px;
+        border-left: 1px solid #000000;
+      }
+      .logos-ods img {
+        width: 90px;
+        height: 90px;
+      }
+      .nota-ods {
+        margin-top: 12px;
+        font-size: 12px;
+        color: #6b7280;
+      }
+      @media (max-width: 575px) {
+        .logos-ods {
+          padding-left: 0;
+          border-left: none;
+        }
+      }
       .inicio-title {
         font-size: 32px;
         font-weight: bold;
@@ -448,13 +530,30 @@ ui <- navbarPage(
                      br(),
                      uiOutput("ultima_atualizacao_ui"),
                      br(),
-                     img(src = LOGO_PATH, class = "inicio-logo")
+                     div(class = "inicio-text",
+                         "O projeto contribui para os ",
+                         tags$a(href = ODS_URL, target = "_blank",
+                                "Objetivos de Desenvolvimento Sustentável (ODS)"),
+                         " 2, 4 e 17 da ONU."
+                     ),
+                     div(class = "logos-inicio",
+                         img(src = LOGO_PATH, class = "inicio-logo", alt = INSTITUICAO_NOME),
+                         div(class = "logos-ods",
+                             lapply(names(ODS), function(arquivo) {
+                               img(src = arquivo, alt = ODS[[arquivo]], title = ODS[[arquivo]])
+                             }))
+                     ),
+                     div(class = "nota-ods",
+                         "Ícones dos ODS usados conforme as ",
+                         tags$a(href = ODS_DIRETRIZES_URL, target = "_blank", "diretrizes da ONU", .noWS = "after"),
+                         ". O uso não implica endosso da ONU ao projeto."
+                     )
                  )
                )
            )
   ),
   
-  # Página "Cesta Básica" - agora com sub-abas: Cesta Básica, Produtos da Cesta, Preços da Cesta e Metodologia da Cesta
+  # Página "Cesta Básica" - agora com sub-abas: Cesta Básica, Produtos da Cesta, Preços da Cesta, Salário Mínimo e Metodologia da Cesta
   tabPanel("Cesta Básica",
            fluidPage(
              tabsetPanel(
@@ -569,6 +668,50 @@ ui <- navbarPage(
                         )
                ),
                
+               # Sub-aba: Salário Mínimo (horas de trabalho para comprar a cesta)
+               tabPanel("Salário Mínimo",
+                        fluidPage(
+                          tags$div(style = "font-size: 20px; font-weight: bold; color: #1a1a1a; margin: 20px 0;",
+                                   "Para visualizar um gráfico, selecione: Cidade."),
+                          p("Quanto tempo quem recebe o salário mínimo nacional precisa trabalhar para comprar a cesta básica de uma pessoa. O cálculo é o do ",
+                            tags$a(href = "https://www.dieese.org.br/metodologia/metodologiaCestaBasica2016.pdf",
+                                   target = "_blank",
+                                   rel = "noopener noreferrer",
+                                   "DIEESE", .noWS = "after"),
+                            paste0(": valor da cesta × jornada mensal ÷ salário mínimo. O salário líquido desconta ",
+                                   scales::number(100 * DESCONTO_INSS, accuracy = 0.1, decimal.mark = ","),
+                                   "% de contribuição ao INSS.")),
+                          p("A jornada é de 220 horas por mês até dezembro de 2026 e de 210 horas a partir de janeiro de 2027, com a redução para 42 horas semanais (Emenda Constitucional 141/2026)."),
+                          sidebarLayout(
+                            sidebarPanel(
+                              selectInput("cidade_sm", "Selecione a Cidade", choices = c("Todos", sort(unique(CESTA_SM$Cidade))), selected = "Todos"),
+                              selectInput("mes_sm", "Selecione o Mês", choices = c("Todos", NOMES_MES_PT), selected = "Todos"),
+                              selectInput("ano_sm", "Selecione o Ano", choices = c("Todos", sort(unique(CESTA_SM$Ano))), selected = "Todos")
+                            ),
+                            mainPanel(
+                              box(
+                                title = "Tabela da Cesta em Relação ao Salário Mínimo",
+                                status = "primary",
+                                solidHeader = TRUE,
+                                width = 12,
+                                DTOutput("tabela_sm")
+                              ),
+                              br(),
+                              conditionalPanel(
+                                condition = "input.cidade_sm != 'Todos'",
+                                box(
+                                  title = "Gráfico de Horas de Trabalho para Comprar a Cesta",
+                                  status = "success",
+                                  solidHeader = TRUE,
+                                  width = 12,
+                                  plotOutput("grafico_sm")
+                                )
+                              )
+                            )
+                          )
+                        )
+               ),
+               
                # Sub-aba: Metodologia da Cesta
                tabPanel("Metodologia da Cesta",
                         fluidPage(
@@ -580,7 +723,8 @@ ui <- navbarPage(
                                    "Cesta Básica de Alimentos do DIEESE"),
                             " (Departamento Intersindical de Estatística e Estudos Socioeconômicos), pesquisada mensalmente em várias capitais brasileiras. É uma cesta de alimentos composta por 13 produtos alimentícios em quantidades suficientes para garantir, durante um mês, o sustento e bem-estar de uma pessoa adulta."),
                           h4("Composição da Cesta Básica - Região 3, que inclui Santa Catarina"),
-                          tableOutput("regiao3_table")
+                          tableOutput("regiao3_table"),
+                          p("A banana é pesquisada por quilo e convertida em unidades com os fatores do DIEESE: 1,2 kg por dúzia para a prata (branca) e 1,8 kg por dúzia para a caturra (nanica).")
                         )
                ),
                # Sub-aba: Dados
@@ -881,6 +1025,48 @@ server <- function(input, output, session) {
       )
   })
   
+  # Filtrar a cesta em relação ao salário mínimo com base nas seleções do usuário
+  dados_sm_filtrados <- reactive({
+    CESTA_SM %>%
+      filter(
+        (input$cidade_sm == "Todos" | Cidade == input$cidade_sm),
+        (input$mes_sm == "Todos" | Mês == input$mes_sm),
+        (input$ano_sm == "Todos" | Ano == input$ano_sm)
+      )
+  })
+  
+  # Renderizar a tabela da cesta em relação ao salário mínimo
+  output$tabela_sm <- renderDT({
+    df <- dados_sm_filtrados() %>%
+      filter(!is.na(`Horas de trabalho`)) %>%
+      select(-`Variação (%)`, -Período)
+    datatable(
+      df,
+      options = list(
+        scrollX = TRUE,   # no celular, permite deslizar até as últimas colunas
+        scrollY = "300px",
+        scrollCollapse = TRUE,
+        paging = FALSE,
+        order = list(list(0, 'asc')),
+        # Mostra as horas como "110h33", mas ordena pelo número
+        columnDefs = list(list(
+          targets = which(names(df) == "Horas de trabalho"),
+          render = JS("function(h, tipo) {
+            if (tipo !== 'display' || h === null) return h;
+            var min = Math.round(h * 60);
+            return Math.floor(min / 60) + 'h' + String(min % 60).padStart(2, '0');
+          }")
+        ))
+      )
+    ) %>%
+      formatRound(
+        c("Cesta", "Salário mínimo", "% do salário líquido"),
+        digits = 2,
+        mark = ".",
+        dec.mark = ","
+      )
+  })
+  
   # Renderizar a tabela de Dados dos Produtos
   output$tabela_produtos <- renderDT({
     datatable(
@@ -962,6 +1148,21 @@ server <- function(input, output, session) {
                   x_lab      = NULL,
                   linha_zero = TRUE,
                   y_labels   = label_percent(scale = 1))
+  })
+  
+  # Gráfico de Horas de Trabalho para Comprar a Cesta
+  output$grafico_sm <- renderPlot({
+    dados <- dados_sm_filtrados()
+    req(any(!is.na(dados$`Horas de trabalho`)))
+    
+    grafico_serie(dados,
+                  coluna  = "Horas de trabalho",
+                  formato = formato_horas,
+                  titulo  = paste("Horas de Trabalho para Comprar a Cesta Básica em", input$cidade_sm),
+                  y_lab   = "Horas de trabalho no mês",
+                  x_lab   = NULL,
+                  y_labels = label_number(decimal.mark = ","),
+                  cor_sem_variacao = COR_SECUNDARIA)
   })
   
   # Gráfico de Variação Mensal dos Produtos

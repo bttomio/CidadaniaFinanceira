@@ -5,6 +5,7 @@ account: bttomio
 server: shinyapps.io
 hostUrl: https://api.shinyapps.io/v1
 appId: 13595075
-bundleId: 12951263
+appGuid:
+bundleId: 12994421
 url: https://bttomio.shinyapps.io/cidadaniafinanceira/
 version: 1
